@@ -334,7 +334,7 @@ function game(){
      ${checks(g.voted)}${histHTML()}</div>`}
   if(ph==='guess'){const gs=g.guess,meCaught=g.result.top===me;
     let body;
-    if(!gs.text)body=meCaught?`<p class="chalk" style="font-size:26px;margin:8px 0 0">Te pegaram! Última chance: qual é ${KW(S.card?.kind).o} verdadeiro?</p><input type="text" id="gs" maxlength="60" style="margin-top:12px" placeholder="Seu chute">`:`<p class="chalk" style="font-size:26px;margin:8px 0 0">${esc(name(g.result.top))} está tentando adivinhar ${KW(S.card?.kind).o}…</p>`;
+    if(!gs.text)body=meCaught?`<p class="chalk" style="font-size:26px;margin:8px 0 0">Te pegaram! Última chance: qual é ${KW(S.card?.kind).o} verdadeiro?</p><input type="text" id="gs" maxlength="60" style="margin-top:12px" placeholder="Seu chute">`:`<p class="chalk" style="font-size:26px;margin:8px 0 0">${esc(name(g.result.top))} está tentando adivinhar ${KW(S.card?.kind).o}…</p><p class="muted" style="color:var(--chalk)">Se não chutar em 90 segundos, a maioria vence.</p>`;
     else body=`<p class="chalk" style="font-size:30px;margin:8px 0 0">Chute: “${esc(gs.text)}”</p>${isHost()?'':'<p class="muted" style="color:var(--chalk)">O dono da sala decide se vale.</p>'}`;
     return `<div class="narrow stack"><div class="board center result">${av(pl(g.result.top))}<h2 style="margin-top:8px">Pegaram ${esc(name(g.result.top))}!</h2>${body}</div>${gs.text?secretHTML():''}${tallyHTML()}</div>`}
   if(ph==='end'){const r=g.result,impN=esc(name(g.secret.imp));
@@ -359,7 +359,7 @@ function gameDock(){
   if(ph==='answer')return (g.myAnswer==null?'<button id="send">Escrever na lousa</button>':'')+(h?'<button class="ghost" id="skip">Revelar sem quem falta</button>':'');
   if(ph==='boards'){const last=g.ask>=g.order.length-1&&g.round>=g.rounds;return h?(last?'<button id="next">Ir para a votação</button>':'<button id="next">Próxima pergunta</button><button class="ghost" id="voteNow">Votar agora</button>'):'<p class="chalk center" style="font-size:22px;margin:6px 0">O dono da sala avança.</p>'}
   if(ph==='vote')return h?'<button class="ghost" id="skip">Encerrar votação</button>':'';
-  if(ph==='guess'){if(!g.guess.text)return g.result.top===pid?'<button id="send" class="red">Chutar</button>':'';return h?'<button id="hit" class="red">Acertou</button><button id="miss" class="green">Errou</button>':''}
+  if(ph==='guess'){if(!g.guess.text)return g.result.top===pid?'<button id="send" class="red">Chutar</button>':(h?'<button class="ghost" id="skip">Encerrar sem chute</button>':'');return h?'<button id="hit" class="red">Acertou</button><button id="miss" class="green">Errou</button>':''}
   if(ph==='end')return h?'<button id="again">Nova partida</button><button class="ghost" id="toLobby">Mudar regras</button>':'<p class="chalk center" style="font-size:22px;margin:6px 0">Esperando o dono da sala…</p>';
   return '';
 }
