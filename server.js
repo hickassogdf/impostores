@@ -10,7 +10,10 @@ const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 const MAX = 4; // máximo de jogadores por sala
 
-app.use(express.static(path.join(__dirname, 'public')));
+// HTML nunca vem do cache, assim todo mundo pega a versão nova depois de um deploy
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, file) => { if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-store'); },
+}));
 // fotos: public/fotos, a pasta "fotos" ao lado do projeto, ou FOTOS_DIR
 const fs = require('fs');
 for (const dir of [process.env.FOTOS_DIR, path.join(__dirname, '..', 'fotos')].filter(Boolean)) {
@@ -178,6 +181,13 @@ function nextQuestion(room) {
   room.phase = 'ask';
 }
 
+function endGuess(room, hit) {
+  const g = room.game; g.guess.verdict = hit ? 'hit' : 'miss';
+  if (hit) { P(room, g.imp).score += 1; g.result.msg = 'guessed'; }
+  else { room.players.forEach(p => { if (p.pid !== g.imp) p.score += 1; }); g.result.msg = 'caught'; }
+  room.phase = 'end';
+}
+
 function startVote(room) { room.game.votes = {}; room.phase = 'vote'; }
 
 function finishVote(room) {
@@ -187,7 +197,11 @@ function finishVote(room) {
   const top = ent.length && (ent.length === 1 || ent[0][1] > ent[1][1]) ? ent[0][0] : null;
   const caught = top === g.imp;
   g.result = { tally, top, caught };
-  if (caught) { room.phase = 'guess'; g.guess = { text: null, verdict: null }; }
+  if (caught) {
+    room.phase = 'guess'; g.guess = { text: null, verdict: null };
+    // se o impostor não chutar em 90 s, a maioria vence
+    const ref = g; setTimeout(() => { if (room.game === ref && room.phase === 'guess' && !ref.guess.text) { endGuess(room, false); broadcast(room); } }, 90e3);
+  }
   else { P(room, g.imp).score += 2; g.result.msg = 'escaped'; room.phase = 'end'; }
 }
 
@@ -195,6 +209,8 @@ io.on('connection', socket => {
   let room = null, pid = null;
   const err = m => socket.emit('err', m);
   const isHost = () => room && room.host === pid;
+  // se o dono saiu, qualquer um pode comandar o fim de jogo
+  const canLead = () => room && (isHost() || !P(room, room.host)?.online);
 
   socket.on('create', ({ name, pid: id }) => {
     pid = clean(id, 40); name = clean(name, 20);
@@ -212,7 +228,7 @@ io.on('connection', socket => {
     if (existing) { existing.sid = socket.id; existing.online = true; if (name) existing.name = name; }
     else {
       if (!name) return err('Digite seu nome.');
-      if (r.phase !== 'lobby') return err('A partida já começou. Espere acabar.');
+      if (r.phase !== 'lobby' && r.phase !== 'end') return err('A partida já começou. Espere acabar.');
       if (r.players.length >= MAX) return err('Sala cheia (máximo de 4 jogadores).');
       if (r.players.some(p => p.name.toLowerCase() === name.toLowerCase())) return err('Já tem alguém com esse nome.');
       r.players.push({ pid, name, sid: socket.id, online: true, score: 0 });
@@ -254,8 +270,9 @@ io.on('connection', socket => {
   });
 
   socket.on('start', () => {
-    if (!isHost() || !['lobby', 'end'].includes(room.phase)) return;
-    room.players = room.players.filter(p => p.online || room.phase !== 'lobby');
+    if (!canLead() || !['lobby', 'end'].includes(room.phase)) return;
+    if (!isHost()) room.host = pid;
+    room.players = room.players.filter(p => p.online); // quem saiu fica de fora da próxima
     const e = startGame(room); if (e) return err(e);
     broadcast(room);
   });
@@ -284,6 +301,7 @@ io.on('connection', socket => {
     if (!isHost()) return;
     if (room.phase === 'answer') { room.players.forEach(p => { if (room.game.answers[p.pid] == null) room.game.answers[p.pid] = '(não respondeu)'; }); finishAnswers(room); }
     else if (room.phase === 'vote') finishVote(room);
+    else if (room.phase === 'guess' && !room.game.guess.text) endGuess(room, false);
     broadcast(room);
   });
 
@@ -304,13 +322,11 @@ io.on('connection', socket => {
 
   socket.on('verdict', hit => {
     if (!isHost() || room.phase !== 'guess' || !room.game.guess.text || room.game.guess.verdict) return;
-    const g = room.game; g.guess.verdict = hit ? 'hit' : 'miss';
-    if (hit) { P(room, g.imp).score += 1; g.result.msg = 'guessed'; }
-    else { room.players.forEach(p => { if (p.pid !== g.imp) p.score += 1; }); g.result.msg = 'caught'; }
-    room.phase = 'end'; broadcast(room);
+    endGuess(room, !!hit); broadcast(room);
   });
 
-  socket.on('lobby', () => { if (isHost() && room.phase === 'end') { room.phase = 'lobby'; room.game = null; broadcast(room); } });
+  socket.on('lobby', () => { if (canLead() && room.phase === 'end') { if (!isHost()) room.host = pid; room.players = room.players.filter(p => p.online); }
+    if (isHost() && room.phase === 'end') { room.phase = 'lobby'; room.game = null; broadcast(room); } });
 
   socket.on('leave', () => {
     if (!room) return;

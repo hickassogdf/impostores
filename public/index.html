@@ -236,14 +236,13 @@ function home(){
    </div>
    <div class="panel stack">
     <div><div class="lbl" style="margin-top:0">Seu nome</div><input type="text" id="nm" maxlength="20" autocomplete="nickname" value="${esc(LS.get('imp_name',''))}" placeholder="Ex.: Henrique"></div>
-    ${q?'':'<button id="create">Criar sala</button><div class="row" style="gap:8px;opacity:.6;font-size:13px"><hr style="flex:1;border:0;border-top:1px solid currentColor">ou entre numa sala<hr style="flex:1;border:0;border-top:1px solid currentColor"></div>'}
+    <button id="create">Criar sala nova</button><div class="row" style="gap:8px;opacity:.6;font-size:13px"><hr style="flex:1;border:0;border-top:1px solid currentColor">ou entre numa sala<hr style="flex:1;border:0;border-top:1px solid currentColor"></div>
     <div class="row" style="flex-wrap:nowrap"><input type="text" id="cd" class="codein" maxlength="4" placeholder="CÓDIGO" value="${esc(q)}" autocapitalize="characters" aria-label="Código da sala"><button id="join" class="green" style="flex:none">Entrar</button></div>
-    ${q?'<button id="create" class="link">Criar outra sala</button>':''}
    </div>
   </div>
   <div class="how">${[['1','Todos recebem o mesmo jogador. O impostor recebe um parecido ou só uma dica.'],['2','Cada um faz uma pergunta por rodada.'],['3','Todos respondem na lousa ao mesmo tempo.'],['4','Votação secreta. Pegou o impostor?']].map(([n,t])=>`<div><b>${n}</b>${t}</div>`).join('')}</div>`;
   const nm=()=>{const v=$('nm').value.trim();LS.set('imp_name',v);return v};
-  $('create').onclick=()=>{const n=nm();if(!n)return toast('Digite seu nome.');emit('create',{name:n,pid})};
+  $('create').onclick=()=>{const n=nm();if(!n)return toast('Digite seu nome.');if(S)emit('leave');S=null;TAB.del('imp_room');emit('create',{name:n,pid})};
   $('join').onclick=()=>{const n=nm(),c=$('cd').value.trim().toUpperCase();if(!n||c.length!==4)return toast('Digite seu nome e o código de 4 letras.');emit('join',{code:c,name:n,pid})};
   $('cd').onkeydown=e=>{if(e.key==='Enter')$('join').click()};
 }
@@ -285,7 +284,7 @@ function lobbyDock(){
 function bindLobby(){
   const link=`${location.origin}/?sala=${S.code}`;
   $('copy').onclick=()=>{const t=`Bora jogar Impostor do futebol! Sala ${S.code}: ${link}`;navigator.clipboard?.writeText(t).then(()=>toast('Convite copiado!'),()=>toast(link))};
-  $('leave').onclick=()=>{emit('leave');TAB.del('imp_room');S=null;history.replaceState(null,'','/');home()};
+  $('leave').onclick=exitRoom;
   if(!isHost())return;
   $('addBot')&&($('addBot').onclick=()=>emit('addBot'));
   app.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>emit('settings',{mode:b.dataset.m}));
@@ -360,7 +359,7 @@ function gameDock(){
   if(ph==='boards'){const last=g.ask>=g.order.length-1&&g.round>=g.rounds;return h?(last?'<button id="next">Ir para a votação</button>':'<button id="next">Próxima pergunta</button><button class="ghost" id="voteNow">Votar agora</button>'):'<p class="chalk center" style="font-size:22px;margin:6px 0">O dono da sala avança.</p>'}
   if(ph==='vote')return h?'<button class="ghost" id="skip">Encerrar votação</button>':'';
   if(ph==='guess'){if(!g.guess.text)return g.result.top===pid?'<button id="send" class="red">Chutar</button>':(h?'<button class="ghost" id="skip">Encerrar sem chute</button>':'');return h?'<button id="hit" class="red">Acertou</button><button id="miss" class="green">Errou</button>':''}
-  if(ph==='end')return h?'<button id="again">Nova partida</button><button class="ghost" id="toLobby">Mudar regras</button>':'<p class="chalk center" style="font-size:22px;margin:6px 0">Esperando o dono da sala…</p>';
+  if(ph==='end'){const lead=h||!pl(S.host)?.online;return lead?'<button id="again">Jogar de novo</button><button class="ghost" id="toLobby">Mudar regras</button>':'<p class="chalk center" style="font-size:20px;margin:6px 0;flex:1 1 100%">Esperando o dono começar outra…</p><button class="ghost" id="exit2">Sair da sala</button>'}
   return '';
 }
 function floatHTML(){
@@ -370,7 +369,7 @@ function floatHTML(){
 function bindGame(){
   const on=(id,f)=>{const e=$(id);if(e)e.onclick=f};
   on('ready',()=>emit('ready'));on('voteNow',()=>emit('voteNow'));on('skip',()=>emit('skip'));on('next',()=>emit('next'));
-  on('hit',()=>emit('verdict',true));on('miss',()=>emit('verdict',false));on('again',()=>emit('start'));on('toLobby',()=>emit('lobby'));
+  on('hit',()=>emit('verdict',true));on('miss',()=>emit('verdict',false));on('again',()=>emit('start'));on('exit2',exitRoom);on('toLobby',()=>emit('lobby'));
   on('fab',()=>{showCard=true;flt.innerHTML=floatHTML();bindGame()});
   on('closeCard',()=>{showCard=false;flt.innerHTML=floatHTML();bindGame()});
   const sh=$('sheet');if(sh)sh.onclick=e=>{if(e.target===sh){showCard=false;flt.innerHTML=floatHTML();bindGame()}};
@@ -385,13 +384,16 @@ function bindGame(){
   if($('a'))$('a').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}};
 }
 
+function exitRoom(){emit('leave');S=null;TAB.del('imp_room');lastKey='';history.replaceState(null,'','/');home()}
 /* ---------- topo ---------- */
 function topBar(){
-  bar.innerHTML=`<span class="pill"><span class="w">Sala</span> <b>${esc(S.code)}</b></span>`+(S.phase!=='lobby'?`<button class="pill" id="sb" aria-expanded="${scorebox.classList.contains('open')}">Placar</button>`:'');
+  bar.innerHTML=`<span class="pill"><span class="w">Sala</span> <b>${esc(S.code)}</b></span>`+(S.phase!=='lobby'?`<button class="pill" id="sb" aria-expanded="${scorebox.classList.contains('open')}">Placar</button>`:'')+`<button class="pill" id="exit">Sair</button>`;
+  $('exit').onclick=()=>{if(S.phase==='lobby'||S.phase==='end'||confirmExit())exitRoom()};
   scorebox.innerHTML=`<div class="ppl">${[...S.players].sort((a,b)=>b.score-a.score).map(p=>`<div class="who" style="min-height:46px">${av(p)}<span class="n">${esc(p.name)}</span><b>${p.score}</b></div>`).join('')}</div>`;
   if(S.phase==='lobby')scorebox.classList.remove('open');
   const b=$('sb');if(b)b.onclick=e=>{e.stopPropagation();scorebox.classList.toggle('open');b.setAttribute('aria-expanded',scorebox.classList.contains('open'))};
 }
+let exitArmed=0;function confirmExit(){if(Date.now()-exitArmed<4000)return true;exitArmed=Date.now();toast('Toque em Sair de novo para deixar a partida.');return false}
 document.addEventListener('click',e=>{if(!scorebox.contains(e.target))scorebox.classList.remove('open')});
 
 /* ---------- render preservando o que está sendo digitado ---------- */
@@ -417,7 +419,10 @@ function render(){
 }
 
 socket.on('state',s=>{const first=!S;S=s;TAB.set('imp_room',s.code);if(first)history.replaceState(null,'',`/?sala=${s.code}`);render()});
-socket.on('err',m=>{toast(m);if(!S){TAB.del('imp_room');home()}});
+socket.on('err',m=>{
+  // sala sumiu (servidor reiniciou ou dormiu): volta para o início em vez de ficar preso numa sala morta
+  if(/não encontrada/.test(m)){S=null;lastKey='';TAB.del('imp_room');history.replaceState(null,'','/');bar.innerHTML='';home();toast('Essa sala não existe mais. Crie uma nova.');return}
+  toast(m);if(!S){TAB.del('imp_room');home()}});
 socket.on('kicked',()=>{S=null;TAB.del('imp_room');history.replaceState(null,'','/');home();toast('Você saiu da sala.')});
 socket.on('connect',()=>{const r=TAB.get('imp_room',null);if(S||r)emit('join',{code:S?.code||r,name:LS.get('imp_name',''),pid});else home()});
 socket.on('disconnect',()=>toast('Conexão caiu, reconectando…'));
