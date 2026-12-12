@@ -187,7 +187,7 @@ function hash(s){let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;r
 const COLORS=['#e4572e','#2e86de','#8e44ad','#16a085','#d35400','#c0392b','#2c3e50','#b8860b','#e84393','#0984e3'];
 const ini=n=>String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
 function av(p,cls=''){if(!p)return '';const i=S.players.findIndex(x=>x.pid===p.pid);return `<span class="av ${cls}" style="background:${COLORS[(i<0?hash(p.pid):i)%COLORS.length]}" aria-hidden="true">${esc(ini(p.name))}</span>`}
-const POS={GOL:'Goleiro',ZAG:'Zagueiro',LAT:'Lateral',VOL:'Volante',MEI:'Meia',ATA:'Atacante',ING:'Inglaterra',ESP:'Espanha',ALE:'Alemanha',ITA:'Itália',FRA:'França',POR:'Portugal',HOL:'Holanda',ESC:'Escócia',BRA:'Brasil',SEL:'Seleção'};
+const POS={GOL:'Goleiro',ZAG:'Zagueiro',LAT:'Lateral',VOL:'Volante',MEI:'Meia',ATA:'Atacante',ING:'Inglaterra',ESP:'Espanha',ALE:'Alemanha',ITA:'Itália',FRA:'França',POR:'Portugal',HOL:'Holanda',ESC:'Escócia',BRA:'Brasil',SEL:'Seleção',TUR:'Turquia',ARG:'Argentina',URU:'Uruguai',CHI:'Chile',PAR:'Paraguai',EQU:'Equador',COL:'Colômbia',GRE:'Grécia',SER:'Sérvia',BEL:'Bélgica',UCR:'Ucrânia',PER:'Peru',BOL:'Bolívia'};
 const KW=k=>k==='time'?{um:'Seu time',era:'O time era',o:'o time'}:{um:'Seu jogador',era:'O jogador era',o:'o jogador'};
 const slug=n=>String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 window.fotoErr=img=>{const ex=['jpg','png','webp'],i=+(img.dataset.i||0)+1;if(i<ex.length){img.dataset.i=i;img.src=`/fotos/${img.dataset.s}.${ex[i]}`}else{img.remove()}};
@@ -256,9 +256,9 @@ function lobby(){
   <div class="board center"><p class="chalk" style="font-size:24px;margin:0">Código da sala</p><div class="code">${esc(S.code)}</div>
    <div class="row c" style="margin-top:14px"><button id="copy">Copiar convite</button></div>
    <p class="chalk" style="font-size:22px;margin:12px 0 0;opacity:.8">Mande o link pra galera entrar pelo celular.</p></div>
-  <div class="panel"><div class="row sb"><h3 style="margin:0">Jogadores</h3><span class="muted">${S.players.length} de 5</span></div>
+  <div class="panel"><div class="row sb"><h3 style="margin:0">Jogadores</h3><span class="muted">${S.players.length} de 6</span></div>
    <div class="ppl" style="margin-top:10px">${S.players.map(p=>`<div class="who ${p.online?'':'off'}">${av(p)}<span class="n">${esc(p.name)}${p.pid===pid?' <span class="muted">(você)</span>':''}</span>${p.pid===S.host?'<span class="tag">Dono</span>':''}${p.bot?'<span class="tag" style="background:#cfe8d6">Bot</span>':''}${h&&p.pid!==pid?`<button class="link" data-kick="${esc(p.pid)}" style="color:var(--red)">tirar</button>`:''}</div>`).join('')}</div>
-   ${h&&S.players.length<5?'<button class="green" id="addBot" style="margin-top:10px;width:100%">+ Adicionar bot</button>':''}
+   ${h&&S.players.length<6?'<button class="green" id="addBot" style="margin-top:10px;width:100%">+ Adicionar bot</button>':''}
    ${S.players.length<4?`<p class="muted" style="margin:10px 0 0">${S.players.length<3?'Precisa de pelo menos 3.':'Dá pra jogar com 3, mas o ideal é 4.'}</p>`:''}</div>
   <div class="panel"><h3>Regras ${h?'':'<span class="muted" style="font-family:Inter;font-size:13px">o dono escolhe</span>'}</h3>
     <div class="lbl" style="margin-top:0">O que o impostor recebe</div>
