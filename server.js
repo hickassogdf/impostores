@@ -17,7 +17,7 @@ for (const dir of [process.env.FOTOS_DIR, path.join(__dirname, '..', 'fotos')].f
   if (fs.existsSync(dir)) { app.use('/fotos', express.static(dir)); console.log('Fotos em', dir); }
 }
 app.get('/health', (_, res) => res.send('ok'));
-app.get('/packs', (_, res) => res.json(Object.fromEntries(Object.entries(PACKS).map(([k, p]) => [k, { name: p.name, count: p.pairs.length }]))));
+app.get('/packs', (_, res) => res.json(Object.fromEntries(Object.entries(PACKS).map(([k, p]) => [k, { name: p.name, count: p.pairs.length, kind: p.kind }]))));
 
 const rooms = new Map(); // code -> room
 const clean = (s, n) => String(s ?? '').trim().slice(0, n);
@@ -43,9 +43,10 @@ const online = room => room.players.filter(p => p.online);
 function cardFor(room, pid) {
   const g = room.game; if (!g) return null;
   const [main, sim, hint, pos] = g.pair;
-  if (pid !== g.imp) return { imp: false, name: main, pos };
-  if (!g.knows) return { imp: false, name: sim, pos };
-  return { imp: true, name: g.mode === 'dica' ? hint : sim, pos: g.mode === 'dica' ? null : pos, mode: g.mode };
+  const kind = g.kind;
+  if (pid !== g.imp) return { imp: false, name: main, pos, kind };
+  if (!g.knows) return { imp: false, name: sim, pos, kind };
+  return { imp: true, name: g.mode === 'dica' ? hint : sim, pos: g.mode === 'dica' ? null : pos, mode: g.mode, kind };
 }
 
 function view(room, pid) {
@@ -68,7 +69,7 @@ function view(room, pid) {
       hist: g.hist,
       result: g.result,
       guess: g.guess,
-      secret: reveal ? { main: g.pair[0], got: g.mode === 'dica' ? g.pair[2] : g.pair[1], pos: g.pair[3], imp: g.imp, mode: g.mode } : null,
+      secret: reveal ? { main: g.pair[0], got: g.mode === 'dica' ? g.pair[2] : g.pair[1], pos: g.pair[3], imp: g.imp, mode: g.mode, kind: g.kind } : null,
     },
   };
 }
@@ -81,6 +82,7 @@ function broadcast(room) {
 
 /* ---------- bots ---------- */
 const pick = a => a[Math.floor(Math.random() * a.length)];
+const BOT_QT = ['Uma palavra pra definir esse time', 'Qual o maior rival?', 'Qual a cor que vem na cabeça?', 'Qual título você lembra?', 'Um craque histórico dele', 'Como é a torcida?', 'Nota de 0 a 10 pra camisa'];
 const BOT_Q = ['Em qual clube você pensa?', 'Qual a principal característica dele?', 'Uma palavra pra definir ele', 'Ele é mais técnico ou mais físico?', 'Em que década ele brilhou?', 'Qual título você lembra dele?', 'Ele joga ou jogou na Europa?', 'Como é o jeito dele comemorar?', 'Nota de 0 a 10 pra ele', 'Com que outro jogador você compara?'];
 const BOT_A = {
   ATA: ['Faz muito gol', 'Atacante', 'Rápido demais', 'Finalização', 'Camisa 9', 'Artilheiro', 'Decisivo'],
@@ -89,11 +91,12 @@ const BOT_A = {
   ZAG: ['Zagueiro', 'Alto', 'Cabeceio', 'Xerife'],
   VOL: ['Volante', 'Marcação', 'Desarme', 'Raçudo'],
   LAT: ['Lateral', 'Cruzamento', 'Apoia o ataque', 'Fôlego'],
+  T: ['Torcida enorme', 'Estádio lotado', 'Muitos títulos', 'Camisa tradicional', 'Rival histórico', 'Tradição', 'Gigante', 'Já foi campeão'],
   X: ['Craque', 'Seleção', 'Ídolo', 'Já foi campeão', 'Habilidoso', 'Experiente', '8', '9', 'Top'],
 };
 function botAnswer(room, pid) {
   const g = room.game, c = cardFor(room, pid);
-  const opts = [...(BOT_A[c.pos] || []), ...BOT_A.X];
+  const opts = c.kind === 'time' ? BOT_A.T : [...(BOT_A[c.pos] || []), ...BOT_A.X];
   if (pid !== g.imp && g.pair[2] && Math.random() < 0.25) return g.pair[2].split(' ').slice(0, 3).join(' ');
   if (c.imp && g.mode === 'dica' && Math.random() < 0.4) return c.name.split(' ').slice(0, 2).join(' ');
   return pick(opts);
@@ -111,7 +114,7 @@ function botTick(room) {
   const step = `${room.phase}.${g.round}.${g.ask}`;
   const asker = g.order[g.ask], askIdx = g.ask, rnd = g.round;
   if (room.phase === 'ask' && P(room, asker)?.bot)
-    later(room, 'ask' + step, () => { if (room.phase !== 'ask' || g.ask !== askIdx || g.round !== rnd) return; g.question = pick(BOT_Q); g.answers = {}; room.phase = 'answer'; broadcast(room); });
+    later(room, 'ask' + step, () => { if (room.phase !== 'ask' || g.ask !== askIdx || g.round !== rnd) return; g.question = pick(g.kind === 'time' ? BOT_QT : BOT_Q); g.answers = {}; room.phase = 'answer'; broadcast(room); });
   if (room.phase === 'answer') for (const b of bots) if (g.answers[b.pid] == null)
     later(room, 'ans' + step + b.pid, () => { if (room.phase !== 'answer' || g.answers[b.pid] != null) return; g.answers[b.pid] = botAnswer(room, b.pid); if (room.players.every(p => g.answers[p.pid] != null)) finishAnswers(room); broadcast(room); });
   if (room.phase === 'vote') for (const b of bots) if (g.votes[b.pid] == null)
@@ -129,7 +132,10 @@ function botTick(room) {
 
 function pool(room) {
   let p = [];
-  for (const k of room.settings.packs) p = p.concat(k === 'custom' ? room.custom : (PACKS[k]?.pairs || []));
+  for (const k of room.settings.packs) {
+    const kind = k === 'custom' ? 'jogador' : PACKS[k]?.kind || 'jogador';
+    p = p.concat((k === 'custom' ? room.custom : (PACKS[k]?.pairs || [])).map(x => Object.assign([...x], { kind })));
+  }
   return p;
 }
 
@@ -147,7 +153,7 @@ function startGame(room) {
   room.used.add(pair[0]);
   const pids = room.players.map(x => x.pid);
   room.game = {
-    pair, mode, knows: mode === 'dica' || room.settings.knows,
+    pair, kind: pair.kind || 'jogador', mode, knows: mode === 'dica' || room.settings.knows,
     imp: pids[Math.floor(Math.random() * pids.length)],
     order: shuffle(pids), round: 1, rounds: room.settings.rounds, ask: 0,
     question: '', answers: {}, votes: {}, hist: [], result: null, guess: null,
