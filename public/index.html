@@ -126,7 +126,7 @@ details.more summary::before{content:"▸";margin-right:8px;transition:transform
 @keyframes pop{from{transform:scale(.85) rotate(-3deg);opacity:0}to{transform:none;opacity:1}}
 @keyframes flip{from{transform:rotateX(80deg);opacity:0}to{transform:none;opacity:1}}
 .boards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
-@media (min-width:760px){.boards{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width:760px){.boards{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}}
 .mini{border-width:8px;padding:12px;min-height:130px;display:flex;flex-direction:column;animation:flip .5s both}
 .mini::after{display:none}
 .mini .h{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;opacity:.85}
@@ -256,9 +256,9 @@ function lobby(){
   <div class="board center"><p class="chalk" style="font-size:24px;margin:0">Código da sala</p><div class="code">${esc(S.code)}</div>
    <div class="row c" style="margin-top:14px"><button id="copy">Copiar convite</button></div>
    <p class="chalk" style="font-size:22px;margin:12px 0 0;opacity:.8">Mande o link pra galera entrar pelo celular.</p></div>
-  <div class="panel"><div class="row sb"><h3 style="margin:0">Jogadores</h3><span class="muted">${S.players.length} de 4</span></div>
+  <div class="panel"><div class="row sb"><h3 style="margin:0">Jogadores</h3><span class="muted">${S.players.length} de 5</span></div>
    <div class="ppl" style="margin-top:10px">${S.players.map(p=>`<div class="who ${p.online?'':'off'}">${av(p)}<span class="n">${esc(p.name)}${p.pid===pid?' <span class="muted">(você)</span>':''}</span>${p.pid===S.host?'<span class="tag">Dono</span>':''}${p.bot?'<span class="tag" style="background:#cfe8d6">Bot</span>':''}${h&&p.pid!==pid?`<button class="link" data-kick="${esc(p.pid)}" style="color:var(--red)">tirar</button>`:''}</div>`).join('')}</div>
-   ${h&&S.players.length<4?'<button class="green" id="addBot" style="margin-top:10px;width:100%">+ Adicionar bot</button>':''}
+   ${h&&S.players.length<5?'<button class="green" id="addBot" style="margin-top:10px;width:100%">+ Adicionar bot</button>':''}
    ${S.players.length<4?`<p class="muted" style="margin:10px 0 0">${S.players.length<3?'Precisa de pelo menos 3.':'Dá pra jogar com 3, mas o ideal é 4.'}</p>`:''}</div>
   <div class="panel"><h3>Regras ${h?'':'<span class="muted" style="font-family:Inter;font-size:13px">o dono escolhe</span>'}</h3>
     <div class="lbl" style="margin-top:0">O que o impostor recebe</div>

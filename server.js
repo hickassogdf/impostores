@@ -8,7 +8,7 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 const PORT = process.env.PORT || 3000;
-const MAX = 4; // máximo de jogadores por sala
+const MAX = 5; // máximo de jogadores por sala
 
 // HTML nunca vem do cache, assim todo mundo pega a versão nova depois de um deploy
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -229,7 +229,7 @@ io.on('connection', socket => {
     else {
       if (!name) return err('Digite seu nome.');
       if (r.phase !== 'lobby' && r.phase !== 'end') return err('A partida já começou. Espere acabar.');
-      if (r.players.length >= MAX) return err('Sala cheia (máximo de 4 jogadores).');
+      if (r.players.length >= MAX) return err('Sala cheia (máximo de 5 jogadores).');
       if (r.players.some(p => p.name.toLowerCase() === name.toLowerCase())) return err('Já tem alguém com esse nome.');
       r.players.push({ pid, name, sid: socket.id, online: true, score: 0 });
     }
