@@ -41,6 +41,16 @@ function makeRoom(hostPid) {
 }
 
 const P = (room, pid) => room.players.find(p => p.pid === pid);
+// só espera quem está na sala; quem caiu ou saiu não trava a partida
+const allDone = (room, map) => room.players.filter(p => p.online).every(p => map[p.pid] != null);
+// pula a vez de perguntar de quem não está mais na sala
+function skipAbsentAsker(room) {
+  const g = room.game;
+  while (room.phase === 'ask' && !P(room, g.order[g.ask])?.online) {
+    if (g.ask >= g.order.length - 1) { if (g.round >= g.rounds) { startVote(room); return; } g.round++; g.ask = 0; } else g.ask++;
+  }
+}
+const addScore = (room, pid, n) => { const p = P(room, pid); if (p) p.score += n; };
 const online = room => room.players.filter(p => p.online);
 
 function cardFor(room, pid) {
@@ -79,6 +89,12 @@ function view(room, pid) {
 
 function broadcast(room) {
   room.touched = Date.now();
+  const g = room.game;
+  if (g && room.players.some(p => p.online)) {
+    if (room.phase === 'ask') skipAbsentAsker(room);
+    if (room.phase === 'answer' && allDone(room, g.answers)) finishAnswers(room);
+    if (room.phase === 'vote' && allDone(room, g.votes)) finishVote(room);
+  }
   for (const p of room.players) if (p.online && p.sid) io.to(p.sid).emit('state', view(room, p.pid));
   botTick(room);
 }
@@ -108,7 +124,7 @@ function later(room, key, fn) {
   room.botJobs = room.botJobs || new Set();
   if (room.botJobs.has(key)) return;
   room.botJobs.add(key);
-  setTimeout(() => { room.botJobs.delete(key); if (rooms.get(room.code) === room) fn(); }, 900 + Math.random() * 1800);
+  setTimeout(() => { room.botJobs.delete(key); try { if (rooms.get(room.code) === room) fn(); } catch (e) { console.error('Erro no bot', e); } }, 900 + Math.random() * 1800);
 }
 function botTick(room) {
   const g = room.game; if (!g) return;
@@ -119,14 +135,14 @@ function botTick(room) {
   if (room.phase === 'ask' && P(room, asker)?.bot)
     later(room, 'ask' + step, () => { if (room.phase !== 'ask' || g.ask !== askIdx || g.round !== rnd) return; g.question = pick(g.kind === 'time' ? BOT_QT : BOT_Q); g.answers = {}; room.phase = 'answer'; broadcast(room); });
   if (room.phase === 'answer') for (const b of bots) if (g.answers[b.pid] == null)
-    later(room, 'ans' + step + b.pid, () => { if (room.phase !== 'answer' || g.answers[b.pid] != null) return; g.answers[b.pid] = botAnswer(room, b.pid); if (room.players.every(p => g.answers[p.pid] != null)) finishAnswers(room); broadcast(room); });
+    later(room, 'ans' + step + b.pid, () => { if (room.phase !== 'answer' || g.answers[b.pid] != null) return; g.answers[b.pid] = botAnswer(room, b.pid); if (allDone(room, g.answers)) finishAnswers(room); broadcast(room); });
   if (room.phase === 'vote') for (const b of bots) if (g.votes[b.pid] == null)
     later(room, 'vote' + step + b.pid, () => {
       if (room.phase !== 'vote' || g.votes[b.pid] != null) return;
       const others = room.players.filter(p => p.pid !== b.pid);
       // bot inocente acerta o impostor 40% das vezes, senão vota em alguém aleatório
       g.votes[b.pid] = b.pid !== g.imp && Math.random() < 0.4 ? g.imp : pick(others).pid;
-      if (room.players.every(p => g.votes[p.pid] != null)) finishVote(room);
+      if (allDone(room, g.votes)) finishVote(room);
       broadcast(room);
     });
   if (room.phase === 'guess' && P(room, g.imp)?.bot && !g.guess.text)
@@ -183,7 +199,7 @@ function nextQuestion(room) {
 
 function endGuess(room, hit) {
   const g = room.game; g.guess.verdict = hit ? 'hit' : 'miss';
-  if (hit) { P(room, g.imp).score += 1; g.result.msg = 'guessed'; }
+  if (hit) { addScore(room, g.imp, 1); g.result.msg = 'guessed'; }
   else { room.players.forEach(p => { if (p.pid !== g.imp) p.score += 1; }); g.result.msg = 'caught'; }
   room.phase = 'end';
 }
@@ -200,12 +216,15 @@ function finishVote(room) {
   if (caught) {
     room.phase = 'guess'; g.guess = { text: null, verdict: null };
     // se o impostor não chutar em 90 s, a maioria vence
-    const ref = g; setTimeout(() => { if (room.game === ref && room.phase === 'guess' && !ref.guess.text) { endGuess(room, false); broadcast(room); } }, 90e3);
+    const ref = g; setTimeout(() => { try { if (room.game === ref && room.phase === 'guess' && !ref.guess.text) { endGuess(room, false); broadcast(room); } } catch (e) { console.error(e); } }, 90e3);
   }
-  else { P(room, g.imp).score += 2; g.result.msg = 'escaped'; room.phase = 'end'; }
+  else { addScore(room, g.imp, 2); g.result.msg = 'escaped'; room.phase = 'end'; }
 }
 
 io.on('connection', socket => {
+  // nenhum erro num evento pode derrubar o servidor inteiro
+  const rawOn = socket.on.bind(socket);
+  socket.on = (ev, fn) => rawOn(ev, (...a) => { try { fn(...a); } catch (e) { console.error('Erro no evento', ev, e); } });
   let room = null, pid = null;
   const err = m => socket.emit('err', m);
   const isHost = () => room && room.host === pid;
@@ -293,7 +312,7 @@ io.on('connection', socket => {
     if (!room || room.phase !== 'answer' || !P(room, pid)) return;
     const g = room.game;
     g.answers[pid] = clean(a, 80) || '…';
-    if (room.players.every(p => g.answers[p.pid] != null)) finishAnswers(room);
+    if (allDone(room, g.answers)) finishAnswers(room);
     broadcast(room);
   });
 
@@ -311,7 +330,7 @@ io.on('connection', socket => {
   socket.on('vote', target => {
     if (!room || room.phase !== 'vote' || target === pid || !P(room, target) || !P(room, pid)) return;
     const g = room.game; g.votes[pid] = target;
-    if (room.players.every(p => g.votes[p.pid] != null)) finishVote(room);
+    if (allDone(room, g.votes)) finishVote(room);
     broadcast(room);
   });
 
@@ -330,10 +349,12 @@ io.on('connection', socket => {
 
   socket.on('leave', () => {
     if (!room) return;
-    room.players = room.players.filter(p => p.pid !== pid);
-    const humans = room.players.filter(p => !p.bot);
+    const me = P(room, pid);
+    if (['lobby', 'end'].includes(room.phase)) room.players = room.players.filter(p => p.pid !== pid);
+    else if (me) { me.online = false; me.sid = null; } // no meio da partida fica como ausente
+    const humans = room.players.filter(p => !p.bot && p.online);
     if (room.host === pid && humans[0]) room.host = humans[0].pid;
-    if (!humans.length) rooms.delete(room.code); else broadcast(room);
+    if (!humans.length && !room.players.some(p => !p.bot && p.online)) rooms.delete(room.code); else broadcast(room);
     room = null;
   });
 
@@ -349,5 +370,8 @@ io.on('connection', socket => {
 
 // limpa salas paradas há mais de 2 horas
 setInterval(() => { const t = Date.now() - 2 * 3600e3; for (const [c, r] of rooms) if (r.touched < t) rooms.delete(c); }, 10 * 60e3);
+
+process.on('uncaughtException', e => console.error('Erro não tratado (servidor continua no ar):', e));
+process.on('unhandledRejection', e => console.error('Promise rejeitada:', e));
 
 server.listen(PORT, () => console.log(`Impostor do futebol rodando em http://localhost:${PORT}`));
