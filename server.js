@@ -35,7 +35,7 @@ function newCode() {
 function makeRoom(hostPid) {
   return {
     code: newCode(), host: hostPid, players: [], // {pid,name,sid,online,score}
-    settings: { packs: ['br', 'mundo', 'lendas', 'selecao', 'europa', 'sul', 'brRetro', 'custom'], mode: 'parecido', knows: true, rounds: 1 },
+    settings: { packs: ['br', 'mundo', 'lendas', 'selecao', 'europa', 'sul', 'brRetro', 'br90', 'custom'], mode: 'parecido', knows: true, rounds: 1, noRepeat: true },
     custom: [], used: new Set(), phase: 'lobby', game: null, touched: Date.now(),
   };
 }
@@ -67,6 +67,7 @@ function view(room, pid) {
   const base = {
     code: room.code, host: room.host, me: pid, phase: room.phase, settings: room.settings,
     custom: room.custom,
+    stats: ['lobby', 'end'].includes(room.phase) ? poolStats(room) : null, reset: !!room.lastReset,
     players: room.players.map(p => ({ pid: p.pid, name: p.name, online: p.online, score: p.score, bot: !!p.bot })),
   };
   if (!g) return base;
@@ -149,6 +150,15 @@ function botTick(room) {
     later(room, 'guess' + step, () => { if (room.phase !== 'guess' || g.guess.text) return; g.guess.text = Math.random() < 0.4 ? g.pair[0] : (g.mode === 'dica' ? pick(['Neymar', 'Messi', 'Pelé', 'Zico']) : g.pair[1]); broadcast(room); });
 }
 
+function roomSeen(room) {
+  const all = new Set();
+  for (const pl of room.players) if (pl.online && pl.seen) for (const n of pl.seen) all.add(n);
+  return all;
+}
+function poolStats(room) {
+  const p = pool(room), seen = roomSeen(room);
+  return { total: p.length, seen: p.filter(x => seen.has(x[0]) || room.used.has(x[0])).length };
+}
 function pool(room) {
   let p = [];
   for (const k of room.settings.packs) {
@@ -166,8 +176,11 @@ function startGame(room) {
   const ok = x => (mode === 'parecido' ? x[1] : x[2]);
   if (!p.some(ok)) mode = mode === 'parecido' ? 'dica' : 'parecido';
   p = p.filter(x => (mode === 'parecido' ? x[1] : x[2]));
-  let fresh = p.filter(x => !room.used.has(x[0]));
-  if (!fresh.length) { room.used.clear(); fresh = p; }
+  const seen = roomSeen(room);
+  let fresh = p.filter(x => !room.used.has(x[0]) && !(room.settings.noRepeat && seen.has(x[0])));
+  room.lastReset = false;
+  if (!fresh.length) { room.used.clear(); fresh = p.filter(x => !room.used.has(x[0])); room.lastReset = true; }
+  if (!fresh.length) fresh = p;
   const pair = fresh[Math.floor(Math.random() * fresh.length)];
   room.used.add(pair[0]);
   const pids = room.players.map(x => x.pid);
@@ -257,6 +270,11 @@ io.on('connection', socket => {
     broadcast(room);
   });
 
+  socket.on('seen', list => {
+    const me = room && P(room, pid); if (!me || !Array.isArray(list)) return;
+    me.seen = new Set(list.slice(-3000).map(x => clean(x, 40)).filter(Boolean));
+    broadcast(room);
+  });
   socket.on('settings', s => {
     if (!isHost() || room.phase !== 'lobby' && room.phase !== 'end') return;
     const st = room.settings;
@@ -264,6 +282,7 @@ io.on('connection', socket => {
     if (['parecido', 'dica', 'misto'].includes(s.mode)) st.mode = s.mode;
     if (typeof s.knows === 'boolean') st.knows = s.knows;
     if ([1, 2, 3].includes(s.rounds)) st.rounds = s.rounds;
+    if (typeof s.noRepeat === 'boolean') st.noRepeat = s.noRepeat;
     broadcast(room);
   });
 
